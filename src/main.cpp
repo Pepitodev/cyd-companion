@@ -84,6 +84,14 @@ void showHappy(const String &text, uint32_t seconds) {
   if (happyUntil == 0) happyUntil = 1;
 }
 
+// Il chip del touch risponde al massimo 4095: un valore piu' alto vuol dire che
+// non risponde nessuno (succede nel simulatore Wokwi), quindi non e' un dito.
+bool fingerDown() {
+  if (!ts.touched()) return false;
+  TS_Point p = ts.getPoint();
+  return p.x <= 4095 && p.y <= 4095;
+}
+
 void resetWater() { nextWaterAt = millis() + WATER_INTERVAL_MIN * 60UL * 1000UL; }
 
 // ---------------------------------------------------------------
@@ -104,17 +112,19 @@ Mood computeMood(uint32_t now) {
   return M_CALM;
 }
 
+// Gli sprite sono a 8 bit (3 rosso, 3 verde, 2 blu): i colori vengono arrotondati,
+// quindi due tinte troppo vicine diventano uguali.
 uint16_t bgFor(Mood m, uint32_t t) {
   switch (m) {
     case M_CALM:    return tft.color565(18, 32, 64);
-    case M_SLEEP:   return tft.color565(8, 10, 24);
-    case M_NIGHT:   return tft.color565(24, 8, 40);
-    case M_WORK:    return tft.color565(10, 40, 90);
-    case M_HOT:     return tft.color565(150, 60, 10);
+    case M_SLEEP:   return tft.color565(0, 0, 64);
+    case M_NIGHT:   return tft.color565(40, 0, 64);
+    case M_WORK:    return tft.color565(0, 40, 150);
+    case M_HOT:     return tft.color565(220, 110, 0);
     case M_PANIC:   return ((t / 250) % 2) ? tft.color565(200, 0, 0) : tft.color565(120, 0, 0);
     case M_THIRSTY: return tft.color565(0, 90, 110);
     case M_HAPPY:   return tft.color565(20, 120, 50);
-    default:        return tft.color565(60, 60, 60);
+    default:        return tft.color565(80, 80, 80);
   }
 }
 
@@ -209,8 +219,10 @@ void glass(int x, int y) {
 void caption(const String &line1, const String &line2) {
   face.setTextColor(WHITE);
   face.setTextDatum(MC_DATUM);
-  if (line1.length()) face.drawString(line1, SCREEN_W / 2, 172, 4);
-  if (line2.length()) face.drawString(line2, SCREEN_W / 2, 192, 2);
+  // se la scritta grande non ci sta, usa il carattere piccolo
+  int font1 = face.textWidth(line1, 4) > SCREEN_W - 10 ? 2 : 4;
+  if (line1.length()) face.drawString(line1, SCREEN_W / 2, 168, font1);
+  if (line2.length()) face.drawString(line2, SCREEN_W / 2, 188, 2);
 }
 
 void drawFace(Mood m, uint32_t t) {
@@ -289,7 +301,7 @@ void drawFace(Mood m, uint32_t t) {
     case M_HAPPY:
       eyeHappy(ex1, ey, bg);
       eyeHappy(ex2, ey, bg);
-      mouthSmile(160, 118, 38, bg);
+      mouthSmile(160, 118, 32, bg);
       caption(happyText, "");
       break;
 
@@ -298,7 +310,7 @@ void drawFace(Mood m, uint32_t t) {
       int look = (int)(sinf(t / 900.0f) * 14);
       eye(ex1, ey, 56, 64, look, 0, 12);
       eye(ex2, ey, 56, 64, look, 0, 12);
-      mouthFrown(160, 125, 22, bg);
+      mouthFrown(160, 115, 22, bg);
       caption("Dov'e' il PC?", "Avvia companion_pc sul computer");
       break;
     }
@@ -337,10 +349,10 @@ void drawBar(Mood m, uint32_t now) {
   bar.setTextColor(WHITE);
   bar.setTextDatum(ML_DATUM);
   if (pcOnline(now)) {
-    char buf[48];
-    snprintf(buf, sizeof(buf), "GPU %d C  %d%%   CPU %d%%",
-             (int)stats.gpuTemp, (int)stats.gpuLoad, (int)stats.cpuLoad);
-    bar.drawString(buf, 8, BAR_H / 2, 2);
+    // un valore negativo vuol dire "sensore non letto"
+    auto val = [](float v) { return v < 0 ? String("--") : String((int)v); };
+    bar.drawString("GPU " + val(stats.gpuTemp) + " C  " + val(stats.gpuLoad) + "%   CPU " + val(stats.cpuLoad) + "%",
+                   8, BAR_H / 2, 2);
   } else {
     bar.drawString("PC: nessun dato", 8, BAR_H / 2, 2);
   }
@@ -506,9 +518,11 @@ void loop() {
 
   Mood m = computeMood(now);
 
-  // Tocco
-  if (ts.tirqTouched() && ts.touched() && now - lastTouch > 500) {
-    lastTouch = now;
+  // Tocco: conta solo quando il dito si appoggia, non finche' resta giu'
+  bool finger = fingerDown();
+  bool newTouch = finger && now - lastTouch > 300;
+  if (finger) lastTouch = now;
+  if (newTouch) {
     if (m == M_THIRSTY) {
       waterToday++;
       resetWater();

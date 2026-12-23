@@ -492,6 +492,9 @@ void loop() {
     long sum = 0;
     for (int i = 0; i < 8; i++) sum += analogRead(LDR_PIN);
     ldrRaw = sum / 8;
+#ifdef WOKWI_SIM
+    ldrRaw = 0;   // nel simulatore il sensore di luce non c'e': stanza sempre illuminata
+#endif
   }
 
   // Reset del conteggio acqua a mezzanotte

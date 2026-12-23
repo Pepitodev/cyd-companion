@@ -1,0 +1,10 @@
+# Simulatore Wokwi per VS Code. Prima compila con:  pio run -e wokwi
+[wokwi]
+version = 1
+firmware = '.pio/build/wokwi/firmware.bin'
+elf = '.pio/build/wokwi/firmware.elf'
+
+# http://localhost:8180 sul PC arriva al companion simulato
+[[net.forward]]
+from = "localhost:8180"
+to = "target:80"
